@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Server Monitoring</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #0f1117;
+    color: #e1e4e8;
+    padding: 20px;
+    min-height: 100vh;
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .header .dot {
+    width: 10px; height: 10px;
+    background: #3fb950;
+    border-radius: 50%;
+    animation: pulse 2s infinite;
+    flex-shrink: 0;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  .header h1 { font-size: 1.3rem; font-weight: 600; color: #58a6ff; }
+  .header .datetime {
+    margin-left: auto;
+    font-size: 0.85rem;
+    color: #8b949e;
+    text-align: right;
+    line-height: 1.4;
+  }
+
+  /* Server tabs */
+  .server-tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .server-tab {
+    padding: 8px 20px;
+    font-size: 0.82rem;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    color: #8b949e;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: inherit;
+  }
+  .server-tab:hover { border-color: #484f58; color: #c9d1d9; }
+  .server-tab.active { background: #1f6feb22; color: #58a6ff; border-color: #1f6feb; }
+  .server-tab .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .server-tab .status-dot.online { background: #3fb950; }
+  .server-tab .status-dot.offline { background: #f85149; }
+  .server-tab .status-badge {
+    font-size: 0.6rem;
+    padding: 1px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+  .server-tab .status-badge.online { background: #3fb95022; color: #3fb950; }
+  .server-tab .status-badge.offline { background: #f8514922; color: #f85149; }
+
+  /* Server info bar */
+  .server-info {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 14px 20px;
+    margin-bottom: 20px;
+    font-size: 0.8rem;
+  }
+  .info-item { display: flex; gap: 6px; align-items: center; }
+  .info-label { color: #484f58; text-transform: uppercase; font-size: 0.65rem; letter-spacing: 0.5px; }
+  .info-value { color: #c9d1d9; font-family: 'SF Mono', 'Consolas', monospace; }
+
+  /* Port tags */
+  .ports-box {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 16px;
+  }
+  .ports-box h3 { font-size: 0.82rem; color: #8b949e; margin-bottom: 10px; font-weight: 500; }
+  .ports-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .port-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-family: 'SF Mono', 'Consolas', monospace;
+  }
+  .port-num { color: #58a6ff; font-weight: 600; }
+  .port-proc { color: #8b949e; }
+
+  /* Offline banner */
+  .offline-banner {
+    background: #f8514922;
+    border: 1px solid #f85149;
+    border-radius: 12px;
+    padding: 30px;
+    text-align: center;
+    color: #f85149;
+    font-size: 0.9rem;
+    display: none;
+  }
+  .offline-banner.visible { display: block; }
+
+  /* Metric cards */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .card {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card-label { font-size: 0.7rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+  .card-value { font-size: 1.8rem; font-weight: 700; line-height: 1; }
+  .card-sub { font-size: 0.78rem; color: #8b949e; margin-top: 5px; }
+  .card-bar {
+    position: absolute;
+    bottom: 0; left: 0;
+    height: 3px;
+    transition: width 0.5s ease, background 0.5s ease;
+    border-radius: 0 3px 0 0;
+  }
+
+  /* Charts */
+  .charts { display: flex; flex-direction: column; gap: 16px; margin-bottom: 20px; }
+  .chart-box {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .chart-box h3 { font-size: 0.82rem; color: #8b949e; margin-bottom: 8px; font-weight: 500; }
+  .chart-wrap { position: relative; height: 160px; }
+  .chart-box canvas { width: 100% !important; height: 100% !important; }
+
+  /* Process table */
+  .proc-box {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .proc-box h3 { font-size: 0.82rem; color: #8b949e; margin-bottom: 10px; font-weight: 500; }
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left;
+    font-size: 0.65rem;
+    color: #484f58;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #21262d;
+  }
+  td { padding: 7px 12px; font-size: 0.82rem; border-bottom: 1px solid #21262d; }
+  tr:last-child td { border-bottom: none; }
+  .mono { font-family: 'SF Mono', 'Consolas', monospace; }
+
+  .c-green { color: #3fb950; }
+  .c-yellow { color: #d29922; }
+  .c-red { color: #f85149; }
+  .c-blue { color: #58a6ff; }
+  .c-purple { color: #bc8cff; }
+
+  /* Logs */
+  .log-box {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 12px;
+    padding: 16px;
+    margin-top: 16px;
+  }
+  .log-header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+  .log-header h3 { font-size: 0.82rem; color: #8b949e; font-weight: 500; margin: 0; }
+  .log-tabs { display: flex; gap: 4px; margin-left: auto; }
+  .log-tab {
+    padding: 4px 12px;
+    font-size: 0.72rem;
+    background: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    color: #8b949e;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    transition: all 0.2s;
+    font-family: inherit;
+  }
+  .log-tab:hover { border-color: #484f58; color: #c9d1d9; }
+  .log-tab.active { background: #30363d; color: #58a6ff; border-color: #58a6ff; }
+  .log-controls { display: flex; gap: 8px; align-items: center; }
+  .log-controls label {
+    font-size: 0.7rem;
+    color: #484f58;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+  .log-controls input[type="checkbox"] { accent-color: #58a6ff; }
+  .log-content {
+    background: #0d1117;
+    border: 1px solid #21262d;
+    border-radius: 8px;
+    padding: 12px;
+    max-height: 400px;
+    overflow-y: auto;
+    font-family: 'SF Mono', 'Consolas', 'Courier New', monospace;
+    font-size: 0.72rem;
+    line-height: 1.6;
+    color: #8b949e;
+  }
+  .log-content::-webkit-scrollbar { width: 6px; }
+  .log-content::-webkit-scrollbar-track { background: #0d1117; }
+  .log-content::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+  .log-line { white-space: pre-wrap; word-break: break-all; padding: 1px 0; }
+  .log-line:hover { background: #161b22; }
+  .log-line.log-error { color: #f85149; }
+  .log-line.log-warn { color: #d29922; }
+  .log-line.log-info { color: #8b949e; }
+  .log-empty { color: #484f58; font-style: italic; text-align: center; padding: 20px; }
+
+  #main-content { transition: opacity 0.2s; }
+  #main-content.loading { opacity: 0.5; }
+
+  @media (max-width: 800px) {
+    .cards { grid-template-columns: repeat(2, 1fr); }
+    .server-info { gap: 12px; }
+    .log-header { flex-direction: column; align-items: flex-start; }
+    .log-tabs { margin-left: 0; }
+  }
+  @media (max-width: 500px) {
+    .cards { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <span class="dot"></span>
+  <h1>Server Monitoring</h1>
+  <div class="datetime" id="datetime"></div>
+</div>
+
+<div class="server-tabs" id="server-tabs"></div>
+
+<div class="offline-banner" id="offline-banner">
+  Unable to connect to server. Please check if the agent is running.
+</div>
+
+<div id="main-content">
+  <div class="server-info" id="server-info">
+    <div class="info-item"><span class="info-label">Hostname</span><span class="info-value" id="si-hostname">--</span></div>
+    <div class="info-item"><span class="info-label">Internal IP</span><span class="info-value" id="si-ip">--</span></div>
+    <div class="info-item"><span class="info-label">External IP</span><span class="info-value" id="si-ext-ip">--</span></div>
+    <div class="info-item"><span class="info-label">OS</span><span class="info-value" id="si-os">--</span></div>
+    <div class="info-item"><span class="info-label">CPU</span><span class="info-value" id="si-cpu">--</span></div>
+    <div class="info-item"><span class="info-label">Uptime</span><span class="info-value" id="si-uptime">--</span></div>
+    <div class="info-item"><span class="info-label">Status</span><span class="info-value" id="si-status">--</span></div>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="card-label">CPU</div>
+      <div class="card-value" id="cpu-val">--%</div>
+      <div class="card-sub" id="cpu-sub"></div>
+      <div class="card-bar" id="cpu-bar"></div>
+    </div>
+    <div class="card">
+      <div class="card-label">RAM</div>
+      <div class="card-value" id="ram-val">--%</div>
+      <div class="card-sub" id="ram-sub"></div>
+      <div class="card-bar" id="ram-bar"></div>
+    </div>
+    <div class="card">
+      <div class="card-label">Disk</div>
+      <div class="card-value" id="disk-val">--%</div>
+      <div class="card-sub" id="disk-sub"></div>
+      <div class="card-bar" id="disk-bar"></div>
+    </div>
+    <div class="card">
+      <div class="card-label">Network</div>
+      <div class="card-value c-blue" id="net-val">--</div>
+      <div class="card-sub" id="net-sub"></div>
+    </div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-box">
+      <h3>CPU Usage (%)</h3>
+      <div class="chart-wrap"><canvas id="cpuChart"></canvas></div>
+    </div>
+    <div class="chart-box">
+      <h3>Memory Usage (%)</h3>
+      <div class="chart-wrap"><canvas id="ramChart"></canvas></div>
+    </div>
+    <div class="chart-box">
+      <h3>Network (Mbit/s)</h3>
+      <div class="chart-wrap"><canvas id="netChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="proc-box">
+    <h3>Top Processes</h3>
+    <table>
+      <thead>
+        <tr><th>PID</th><th>Name</th><th>CPU %</th><th>RAM %</th></tr>
+      </thead>
+      <tbody id="proc-body"></tbody>
+    </table>
+  </div>
+
+  <div class="ports-box">
+    <h3>Listening Ports</h3>
+    <div class="ports-grid" id="ports-grid">--</div>
+  </div>
+
+  <div class="log-box">
+    <div class="log-header">
+      <h3>Server Logs</h3>
+      <div class="log-controls">
+        <label><input type="checkbox" id="log-auto-scroll" checked> Auto-scroll</label>
+        <label><input type="checkbox" id="log-auto-refresh" checked> Live</label>
+      </div>
+      <div class="log-tabs" id="log-tabs"></div>
+    </div>
+    <div class="log-content" id="log-content">
+      <div class="log-empty">Loading logs...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentServer = 'local';
+let currentLogSource = 'syslog';
+let logAutoRefreshTimer = null;
+let serverList = [];
+
+function timeLabel(ts) {
+  const d = new Date(ts);
+  return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+function colorByPercent(p) {
+  if (p < 50) return '#3fb950';
+  if (p < 80) return '#d29922';
+  return '#f85149';
+}
+function classByPercent(p) {
+  if (p < 50) return 'c-green';
+  if (p < 80) return 'c-yellow';
+  return 'c-red';
+}
+function formatUptime(sec) {
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  let s = '';
+  if (d > 0) s += d + 'd ';
+  if (h > 0) s += h + 'h ';
+  s += m + 'm';
+  return s;
+}
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// Charts
+const commonOpts = (min = 0, max = 100) => ({
+  responsive: true,
+  maintainAspectRatio: false,
+  animation: { duration: 300 },
+  plugins: { legend: { display: false } },
+  scales: {
+    x: {
+      ticks: { color: '#484f58', font: { size: 9 }, maxTicksLimit: 10, maxRotation: 0 },
+      grid: { color: '#21262d' }
+    },
+    y: {
+      min, max,
+      ticks: { color: '#484f58', font: { size: 10 } },
+      grid: { color: '#21262d' }
+    }
+  },
+  elements: { point: { radius: 0 }, line: { tension: 0.3, borderWidth: 2 } }
+});
+
+function makeChart(id, color, min, max) {
+  return new Chart(document.getElementById(id), {
+    type: 'line',
+    data: { labels: [], datasets: [{ data: [], borderColor: color, backgroundColor: color + '18', fill: true }] },
+    options: commonOpts(min, max)
+  });
+}
+function makeNetChart(id) {
+  const opts = commonOpts(0, undefined);
+  opts.scales.y.max = undefined;
+  opts.plugins.legend = { display: true, labels: { color: '#8b949e', boxWidth: 12, font: { size: 11 } } };
+  return new Chart(document.getElementById(id), {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Upload', data: [], borderColor: '#bc8cff', backgroundColor: '#bc8cff18', fill: true },
+        { label: 'Download', data: [], borderColor: '#58a6ff', backgroundColor: '#58a6ff18', fill: true }
+      ]
+    },
+    options: opts
+  });
+}
+
+const cpuChart = makeChart('cpuChart', '#3fb950', 0, 100);
+const ramChart = makeChart('ramChart', '#d29922', 0, 100);
+const netChart = makeNetChart('netChart');
+
+// Server tabs
+async function loadServers() {
+  try {
+    const r = await fetch('/api/servers');
+    serverList = await r.json();
+    renderServerTabs();
+  } catch (e) {
+    console.error('Server list failed:', e);
+  }
+}
+
+function renderServerTabs() {
+  const container = document.getElementById('server-tabs');
+  container.innerHTML = '';
+  serverList.forEach(s => {
+    const btn = document.createElement('button');
+    btn.className = 'server-tab' + (s.id === currentServer ? ' active' : '');
+    const dotCls = s.online ? 'online' : 'offline';
+    const statusText = s.online ? 'online' : 'offline';
+    btn.innerHTML = `<span class="status-dot ${dotCls}"></span>${s.name}<span class="status-badge ${dotCls}">${statusText}</span>`;
+    btn.onclick = () => switchServer(s.id);
+    container.appendChild(btn);
+  });
+}
+
+function switchServer(serverId) {
+  currentServer = serverId;
+  currentLogSource = 'syslog';
+  document.querySelectorAll('.server-tab').forEach((btn, i) => {
+    btn.classList.toggle('active', serverList[i].id === serverId);
+  });
+  document.getElementById('log-tabs').innerHTML = '';
+  cpuChart.data.labels = [];
+  cpuChart.data.datasets[0].data = [];
+  cpuChart.update();
+  ramChart.data.labels = [];
+  ramChart.data.datasets[0].data = [];
+  ramChart.update();
+  netChart.data.labels = [];
+  netChart.data.datasets[0].data = [];
+  netChart.data.datasets[1].data = [];
+  netChart.update();
+  poll();
+  fetchLogs(currentLogSource);
+}
+
+function updateDateTime() {
+  const now = new Date();
+  document.getElementById('datetime').innerHTML =
+    now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) +
+    '<br>' +
+    now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+
+function updateServerInfo(d) {
+  if (!d.server) return;
+  document.getElementById('si-hostname').textContent = d.server.hostname;
+  document.getElementById('si-ip').textContent = d.server.ip;
+  document.getElementById('si-ext-ip').textContent = d.server.external_ip || 'N/A';
+  document.getElementById('si-os').textContent = d.server.os;
+  document.getElementById('si-cpu').textContent = d.cpu_count + ' Core';
+  document.getElementById('si-uptime').textContent = formatUptime(d.uptime_seconds);
+  const statusEl = document.getElementById('si-status');
+  statusEl.innerHTML = '<span style="color:#3fb950;font-weight:600">Online</span>';
+}
+
+function updatePorts(ports) {
+  const grid = document.getElementById('ports-grid');
+  if (!ports || ports.length === 0) {
+    grid.innerHTML = '<span style="color:#484f58;font-size:0.8rem">No port info available</span>';
+    return;
+  }
+  grid.innerHTML = ports.map(p =>
+    `<div class="port-tag"><span class="port-num">${p.port}</span><span class="port-proc">${p.process || '?'}</span></div>`
+  ).join('');
+}
+
+function updateCards(d) {
+  const cpuVal = document.getElementById('cpu-val');
+  cpuVal.textContent = d.cpu.toFixed(1) + '%';
+  cpuVal.className = 'card-value ' + classByPercent(d.cpu);
+  document.getElementById('cpu-sub').textContent = d.cpu_count + ' cores';
+  document.getElementById('cpu-bar').style.width = d.cpu + '%';
+  document.getElementById('cpu-bar').style.background = colorByPercent(d.cpu);
+
+  const ramVal = document.getElementById('ram-val');
+  ramVal.textContent = d.ram_percent.toFixed(1) + '%';
+  ramVal.className = 'card-value ' + classByPercent(d.ram_percent);
+  document.getElementById('ram-sub').textContent = d.ram_used_gb + ' / ' + d.ram_total_gb + ' GB';
+  document.getElementById('ram-bar').style.width = d.ram_percent + '%';
+  document.getElementById('ram-bar').style.background = colorByPercent(d.ram_percent);
+
+  const diskVal = document.getElementById('disk-val');
+  diskVal.textContent = d.disk_percent.toFixed(1) + '%';
+  diskVal.className = 'card-value ' + classByPercent(d.disk_percent);
+  document.getElementById('disk-sub').textContent = d.disk_used_gb + ' / ' + d.disk_total_gb + ' GB';
+  document.getElementById('disk-bar').style.width = d.disk_percent + '%';
+  document.getElementById('disk-bar').style.background = colorByPercent(d.disk_percent);
+
+  document.getElementById('net-val').textContent = '\u2191 ' + d.net_sent_mbps + '  \u2193 ' + d.net_recv_mbps;
+  document.getElementById('net-sub').textContent = 'Mbit/s';
+}
+
+function updateCharts(d) {
+  const labels = d.history.timestamps.map(ts => timeLabel(ts));
+  cpuChart.data.labels = labels;
+  cpuChart.data.datasets[0].data = d.history.cpu;
+  cpuChart.update();
+  ramChart.data.labels = labels;
+  ramChart.data.datasets[0].data = d.history.ram;
+  ramChart.update();
+  netChart.data.labels = labels;
+  netChart.data.datasets[0].data = d.history.net_sent;
+  netChart.data.datasets[1].data = d.history.net_recv;
+  netChart.update();
+}
+
+function updateProcesses(procs) {
+  const tbody = document.getElementById('proc-body');
+  tbody.innerHTML = procs.map(p => `
+    <tr>
+      <td class="mono">${p.pid}</td>
+      <td>${p.name || '-'}</td>
+      <td class="mono ${classByPercent(p.cpu_percent || 0)}">${(p.cpu_percent || 0).toFixed(1)}%</td>
+      <td class="mono ${classByPercent(p.memory_percent || 0)}">${(p.memory_percent || 0).toFixed(1)}%</td>
+    </tr>
+  `).join('');
+}
+
+async function poll() {
+  try {
+    updateDateTime();
+    const r = await fetch(`/api/metrics?server=${currentServer}`);
+    if (!r.ok) {
+      document.getElementById('offline-banner').classList.add('visible');
+      document.getElementById('main-content').classList.add('loading');
+      const statusEl = document.getElementById('si-status');
+      statusEl.innerHTML = '<span style="color:#f85149;font-weight:600">Offline</span>';
+      return;
+    }
+    document.getElementById('offline-banner').classList.remove('visible');
+    document.getElementById('main-content').classList.remove('loading');
+    const d = await r.json();
+    updateServerInfo(d);
+    updateCards(d);
+    updateCharts(d);
+    updateProcesses(d.processes);
+    updatePorts(d.ports);
+  } catch (e) {
+    console.error('Metric fetch failed:', e);
+    document.getElementById('offline-banner').classList.add('visible');
+    const statusEl = document.getElementById('si-status');
+    statusEl.innerHTML = '<span style="color:#f85149;font-weight:600">Offline</span>';
+  }
+}
+
+// Logs
+function classifyLogLine(line) {
+  const lower = line.toLowerCase();
+  if (lower.includes('error') || lower.includes('fail') || lower.includes('crit') || lower.includes('panic')) return 'log-error';
+  if (lower.includes('warn') || lower.includes('alert')) return 'log-warn';
+  return 'log-info';
+}
+
+function renderLogLines(lines) {
+  const content = document.getElementById('log-content');
+  if (!lines || lines.length === 0) {
+    content.innerHTML = '<div class="log-empty">No logs found for this source.</div>';
+    return;
+  }
+  content.innerHTML = lines.map(line => {
+    const cls = classifyLogLine(line);
+    return `<div class="log-line ${cls}">${escapeHtml(line)}</div>`;
+  }).join('');
+  if (document.getElementById('log-auto-scroll').checked) {
+    content.scrollTop = content.scrollHeight;
+  }
+}
+
+async function fetchLogs(source) {
+  try {
+    const r = await fetch(`/api/logs?source=${source}&lines=100&server=${currentServer}`);
+    const d = await r.json();
+    if (d.ok) {
+      renderLogLines(d.lines);
+      if (d.available) buildLogTabs(d.available);
+    }
+  } catch (e) {
+    console.error('Log fetch failed:', e);
+  }
+}
+
+function buildLogTabs(sources) {
+  const tabsEl = document.getElementById('log-tabs');
+  tabsEl.innerHTML = '';
+  sources.forEach(src => {
+    const btn = document.createElement('button');
+    btn.className = 'log-tab' + (src === currentLogSource ? ' active' : '');
+    btn.textContent = src;
+    btn.onclick = () => {
+      currentLogSource = src;
+      document.querySelectorAll('.log-tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+      fetchLogs(src);
+    };
+    tabsEl.appendChild(btn);
+  });
+}
+
+function startLogAutoRefresh() {
+  if (logAutoRefreshTimer) clearInterval(logAutoRefreshTimer);
+  logAutoRefreshTimer = setInterval(() => {
+    if (document.getElementById('log-auto-refresh').checked) {
+      fetchLogs(currentLogSource);
+    }
+  }, 5000);
+}
+
+document.getElementById('log-auto-refresh').addEventListener('change', (e) => {
+  if (e.target.checked) startLogAutoRefresh();
+  else if (logAutoRefreshTimer) clearInterval(logAutoRefreshTimer);
+});
+
+// Init
+loadServers();
+updateDateTime();
+poll();
+setInterval(poll, 2000);
+fetchLogs(currentLogSource);
+startLogAutoRefresh();
+</script>
+</body>
+</html>
